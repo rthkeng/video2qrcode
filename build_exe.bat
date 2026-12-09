@@ -17,7 +17,7 @@ REM --- Check if PyInstaller is installed ---
 pip show pyinstaller >nul 2>&1
 if %errorlevel% neq 0 (
     echo [BUILD] PyInstaller not found. Installing...
-    pip install pyinstaller==6.4.0
+    pip install "pyinstaller>=6.10"
     if %errorlevel% neq 0 (
         echo [ERROR] Failed to install PyInstaller.
         pause
