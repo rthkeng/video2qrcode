@@ -40,7 +40,8 @@ library; no extra GUI package is needed.
 3. Leave the destination on **Automatic** (default) or expand
    account → workspace → project → folder, select the upload destination, and
    click **Use selected folder**.
-4. Set the watch folder, share expiry, display monitor, and message. Click
+4. Set the watch folder, share expiry, display monitor, message, and optional
+   JPG/PNG customer background. Click
    **Save settings**.
 5. The service starts automatically after login; verify it is running on the Admin console.
 
@@ -55,7 +56,7 @@ it are relative to that location unless absolute.
 | `data/processing_folder` | files currently uploading (crash recovery) |
 | `data/processed_folder` | successfully uploaded files |
 | `data/failed_folder` | files whose upload/share failed |
-| `data/qr_codes/YYYYMMDD` | one PNG (and optional JPEG thumbnail) per upload, numbered from `#1` daily |
+| `data/qr_codes/YYYYMMDD` | one PNG (and optional JPEG thumbnail) per upload; QR numbers are global and never reset daily |
 | `data/cert.pem`, `data/key.pem` | self-signed certificate for the login callback |
 
 ## 6. Build a standalone EXE

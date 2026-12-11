@@ -1,25 +1,111 @@
-"""Daily QR numbering and PNG generation.
+"""QR numbering, daily folders, scanning, and PNG generation.
 
-Layout: ``<qr_root>/YYYY/MM/DD/``. The sequence starts at 1 for every new
-day; the next id is persisted in ``.next_id`` inside that day's folder so a
-restart cannot reuse a number.
+Numbers are global across the whole ``qr_codes`` tree. The next id is
+``max(existing ids) + 1`` — deleting the highest QR makes that number
+available again. Daily folders are still used for organisation.
 """
 from __future__ import annotations
 
 import re
 import threading
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 import qrcode
 
-_QR_ID_RE = re.compile(r'_(\d{4,})_')
 _STATE_NAME = '.next_id'
+_TIME_RE = re.compile(r'^\d{6}$')
 
 
-class DailySequence:
-    """Thread-safe per-day QR id allocator."""
+def day_folder(qr_root: Path, day: date) -> Path:
+    return Path(qr_root) / f'{day:%Y%m%d}'
+
+
+def parse_qr_id(filename: str) -> Optional[int]:
+    """Read the QR id from current and legacy QR filenames.
+
+    Current: ``HHMMSS_0007_video.png`` (time, id, video)
+    Legacy:  ``YYYYMMDDhhmmss_7_video.png`` and ``7_YYYYMMDD_hhmmss_video.png``
+    """
+    parts = Path(filename).stem.split('_')
+    if len(parts) < 2 or not parts[0].isdigit():
+        return None
+    first = parts[0]
+    if len(first) in (6, 14):
+        return int(parts[1]) if parts[1].isdigit() else None
+    if len(first) <= 4:
+        return int(first)
+    return None
+
+
+def _video_name(filename: str) -> str:
+    parts = Path(filename).stem.split('_')
+    if len(parts) >= 3 and parts[0].isdigit() and len(parts[0]) in (6, 14):
+        return '_'.join(parts[2:]) or parts[-1]
+    if len(parts) >= 3 and parts[1].isdigit() and len(parts[1]) == 14:
+        return '_'.join(parts[2:]) or parts[-1]
+    if len(parts) >= 2 and parts[0].isdigit() and len(parts[0]) <= 4:
+        return '_'.join(parts[1:]) or parts[-1]
+    return Path(filename).stem
+
+
+def _record_when(path: Path) -> datetime:
+    parent = path.parent.name
+    if re.fullmatch(r'\d{8}', parent):
+        try:
+            day = datetime.strptime(parent, '%Y%m%d').date()
+            first = path.stem.split('_')[0]
+            if _TIME_RE.match(first):
+                clock = datetime.strptime(first, '%H%M%S').time()
+                return datetime.combine(day, clock)
+            return datetime.combine(day, datetime.min.time())
+        except ValueError:
+            pass
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime)
+    except OSError:
+        return datetime.min
+
+
+@dataclass(frozen=True)
+class QrRecord:
+    qr_id: Optional[int]
+    path: Path
+    video: str
+    when: datetime
+
+    @property
+    def label(self) -> str:
+        return f'#{self.qr_id}' if self.qr_id is not None else ''
+
+    @property
+    def when_text(self) -> str:
+        return self.when.strftime('%Y-%m-%d %H:%M:%S')
+
+
+def scan_qr_files(qr_root: Path) -> list[QrRecord]:
+    """Return every PNG under the QR tree, newest/highest id first."""
+    root = Path(qr_root)
+    if not root.exists():
+        return []
+    records: list[QrRecord] = []
+    for path in root.rglob('*.png'):
+        if not path.is_file():
+            continue
+        records.append(QrRecord(
+            qr_id=parse_qr_id(path.name),
+            path=path,
+            video=_video_name(path.name),
+            when=_record_when(path),
+        ))
+    records.sort(key=lambda r: (r.qr_id is not None, r.qr_id or 0, r.when), reverse=True)
+    return records
+
+
+class QRSequence:
+    """Allocate the next global QR id from the files already on disk."""
 
     def __init__(self, qr_root: Path, now: Callable[[], datetime] = datetime.now):
         self.qr_root = Path(qr_root)
@@ -27,49 +113,19 @@ class DailySequence:
         self._lock = threading.Lock()
 
     def day_dir(self, day: Optional[date] = None) -> Path:
-        day = day or self._now().date()
-        return self.qr_root / f'{day:%Y%m%d}'
-
-    def _read_next(self, directory: Path) -> int:
-        state_next = 1
-        state = directory / _STATE_NAME
-        if state.exists():
-            try:
-                state_next = max(1, int(state.read_text(encoding='utf-8').strip()))
-            except (OSError, ValueError):
-                pass
-        highest = 0
-        for png in directory.glob('*.png'):
-            qr_id = parse_qr_id(png.name)
-            if qr_id is not None:
-                highest = max(highest, qr_id)
-        return max(state_next, highest + 1)
+        return day_folder(self.qr_root, day or self._now().date())
 
     def reserve(self, day: Optional[date] = None) -> tuple[int, Path]:
-        """Return ``(id, day_dir)`` and persist the next id."""
         with self._lock:
             directory = self.day_dir(day)
             directory.mkdir(parents=True, exist_ok=True)
-            qr_id = self._read_next(directory)
-            (directory / _STATE_NAME).write_text(str(qr_id + 1), encoding='utf-8')
+            existing = [r.qr_id for r in scan_qr_files(self.qr_root) if r.qr_id is not None]
+            qr_id = (max(existing) if existing else 0) + 1
             return qr_id, directory
 
     def release(self, qr_id: int, day: Optional[date] = None) -> None:
-        """Give back the most recently reserved id (no-op after a later reserve)."""
-        with self._lock:
-            directory = self.day_dir(day)
-            state = directory / _STATE_NAME
-            try:
-                current = int(state.read_text(encoding='utf-8').strip())
-            except (OSError, ValueError):
-                return
-            if current == qr_id + 1:
-                state.write_text(str(qr_id), encoding='utf-8')
-
-
-def parse_qr_id(filename: str) -> Optional[int]:
-    match = _QR_ID_RE.search(filename)
-    return int(match.group(1)) if match else None
+        """No persisted counter: an unused id is naturally reused on the next scan."""
+        return
 
 
 def qr_filename(qr_id: int, stem: str, when: Optional[datetime] = None,

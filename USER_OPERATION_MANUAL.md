@@ -44,6 +44,7 @@ console and stored in `data/config.json`.
 | Share link expiry | Days until the public link expires; `0` = no expiry |
 | Customer display monitor | `0` = primary, `1` = second monitor |
 | Display message | Optional text under the QR code (empty by default) |
+| Customer background | Optional JPG/PNG image behind the QR display; **Browse…** or **Clear** |
 
 Click **Save settings**. If the service is running it restarts against the new
 watch folder.
@@ -55,6 +56,9 @@ The header shows login state, destination folder, and watch folder.
 - The service starts automatically after a successful login. **Start service**
   is available if it was stopped or configuration was changed. Files already in
   the watch folder are queued first.
+- **Log in with Frame.io** sits next to **Start service**. It is disabled and
+  shows “Logged in” once authenticated; if no credentials are saved it opens
+  Configuration.
 - **Stop** stops the watcher; an in-flight upload finishes.
 - **Customer display** opens the QR window and sends it to the configured monitor.
 - **Show video thumbnail** toggles the poster frame beside the QR code; the
@@ -78,24 +82,40 @@ screen; **Back to latest** returns to automatic display.
 The Activity pane logs each step. Double-click a ready row as a shortcut to show
 its QR.
 
+### QR history
+
+The **QR history** tab lists every PNG under `data/qr_codes`, newest/highest
+first, with its ID, date/time, video name, and folder. It loads on startup and
+refreshes after each upload. Select a row to preview its video thumbnail in the
+right-hand pane; use **Refresh** after deleting files manually,
+**Show selected QR** to display one, or **Back to latest** to return to
+automatic display.
+
 ## 3. Customer display
 
 - Opens automatically when the service starts and is placed on the selected
   monitor.
 - Shows the QR code, its ID (for example `#7`), the source video name, and the
-  configured message.
+  configured message at 60 pt (automatically reduced for long text).
+- With thumbnails enabled, the QR and the 16:9 thumbnail share the same height,
+  and the QR stays centred in the left column with a screen margin.
 - The **⛶** button in the top-right corner toggles fullscreen. `F11` also
   toggles, and `Esc` leaves fullscreen.
 - Use **Show video thumbnail** on the Admin console to display the video poster
   frame beside the QR code. Requires ffmpeg on the kiosk.
+- Set **Customer background** in Configuration to a JPG or PNG; it is scaled to
+  cover the screen and dimmed for readability. The QR, thumbnail, ID, and
+  message are drawn over it.
 - Closing the window hides it; reopen with **Customer display**.
 
 ## 4. QR numbering
 
-- Every upload gets the next number for the current day.
-- Numbers restart at `#1` after midnight.
+- Every upload gets the next number globally: `max(existing QR files) + 1`.
+- Numbers do **not** reset at midnight.
+- Deleting the highest-numbered QR makes that number available again.
 - Images are written to `data/qr_codes/YYYYMMDD/`
-  (for example `data/qr_codes/20261209/140506_0007_interview.png`).
+  (for example `data/qr_codes/20261209/140506_0007_interview.png`); the folder
+  is only for organisation and does not reset numbering.
 - A number is released if the upload or share link fails, so gaps do not appear.
 
 ## 5. Daily operation checklist

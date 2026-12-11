@@ -89,3 +89,18 @@ def test_second_file_same_day_gets_next_id(tmp_path):
 
     ids = sorted(int(p.name.split('_')[1]) for p in cfg.qr_root.rglob('*.png'))
     assert ids == [1, 2]
+
+
+def test_unexpected_failure_moves_file_out_of_processing(tmp_path):
+    cfg, pipeline, _events = _make(tmp_path)
+    item = QueueItem(key='1', original_name='clip.mp4', size=10)
+    pipeline._items.append(item)
+    processing = cfg.processing_folder / 'clip.mp4'
+    processing.write_bytes(b'1234567890')
+
+    pipeline._fail_item(item.key, 'Unexpected error: boom')
+
+    assert item.status == 'failed'
+    assert 'moved to failed_folder' in item.message
+    assert not processing.exists()
+    assert list(cfg.failed_folder.glob('*clip.mp4'))

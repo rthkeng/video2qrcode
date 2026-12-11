@@ -45,6 +45,7 @@ DEFAULTS: dict[str, Any] = {
         'message': DEFAULT_MESSAGE,
         'fullscreen': False,
         'show_thumbnail': False,
+        'background_image': '',
     },
     'oauth': {
         'redirect_uri': 'https://localhost:8000/callback',
@@ -182,6 +183,7 @@ class AppConfig:
         display['monitor'] = int(display.get('monitor', 1))
         display['fullscreen'] = bool(display.get('fullscreen', False))
         display['show_thumbnail'] = bool(display.get('show_thumbnail', False))
+        display['background_image'] = str(display.get('background_image') or '').strip()
         if str(display.get('message') or '').strip() == LEGACY_DEFAULT_MESSAGE:
             display['message'] = ''
         paths = self.data['paths']
@@ -290,6 +292,10 @@ class AppConfig:
     @property
     def show_thumbnail(self) -> bool:
         return bool(self.data['display'].get('show_thumbnail', False))
+
+    @property
+    def background_image(self) -> str:
+        return str(self.data['display'].get('background_image') or '').strip()
 
     @property
     def display_message(self) -> str:

@@ -17,6 +17,7 @@ import httpx
 
 API_BASE = 'https://api.frame.io/v4'
 PAGE_SIZE = 100
+_UPLOAD_CHUNK = 1024 * 1024
 
 
 _INVALID_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*]')
@@ -25,6 +26,14 @@ _INVALID_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*]')
 def sanitize_folder_name(name: str, fallback: str = 'QR Uploads') -> str:
     cleaned = _INVALID_FOLDER_CHARS.sub('_', (name or '').strip()).strip(' .')
     return cleaned[:120] or fallback
+
+
+async def _async_file_chunks(handle, chunk_size: int = _UPLOAD_CHUNK):
+    while True:
+        chunk = handle.read(chunk_size)
+        if not chunk:
+            break
+        yield chunk
 
 
 class FrameIOError(RuntimeError):
@@ -318,7 +327,8 @@ class FrameIOClient:
         sent = 0
         with open(file_path, 'rb') as handle:
             if len(upload_urls) == 1:
-                resp = await self._put(upload_urls[0]['url'], handle, media_type)
+                resp = await self._put(
+                    upload_urls[0]['url'], handle, media_type, content_length=total)
                 self._check_put(resp)
                 sent = total
                 if progress:
@@ -335,13 +345,18 @@ class FrameIOClient:
                 if progress:
                     progress(sent, total)
 
-    async def _put(self, url: str, content: Any, media_type: str) -> httpx.Response:
+    async def _put(self, url: str, content: Any, media_type: str,
+                   content_length: Optional[int] = None) -> httpx.Response:
+        # httpx wraps a file object in a *sync* stream; AsyncClient rejects that.
+        # Feed file-like content through an async generator instead. An async
+        # body is otherwise sent with Transfer-Encoding: chunked, which S3
+        # rejects with 501, so pin the exact Content-Length.
+        headers = {'Content-Type': media_type, 'x-amz-acl': 'private'}
+        if content_length is not None:
+            headers['Content-Length'] = str(content_length)
+        stream = _async_file_chunks(content) if hasattr(content, 'read') else content
         async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=600, write=600)) as client:
-            return await client.put(
-                url,
-                content=content,
-                headers={'Content-Type': media_type, 'x-amz-acl': 'private'},
-            )
+            return await client.put(url, content=stream, headers=headers)
 
     @staticmethod
     def _check_put(resp: httpx.Response) -> None:

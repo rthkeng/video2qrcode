@@ -7,11 +7,13 @@ the QR code on a customer-facing screen.
 There is **no web service to host**. One Tkinter process provides:
 
 - **Admin console** — login state, destination folder, live upload queue, activity log.
+- **QR history** — every PNG under `data/qr_codes`, loaded at startup and refreshed on new uploads.
 - **Configuration page** — Adobe credentials, Frame.io folder tree, watch folder,
   share expiry, second-monitor selection, display message.
 - **Customer display** — a second window placed on another monitor, with a corner
-  button that toggles fullscreen (`Esc` or `F11` also work) and an optional video
-  thumbnail shown beside the QR code (checkbox on the Admin console).
+  button that toggles fullscreen (`Esc` or `F11` also work), an optional video
+  thumbnail shown beside the QR code (checkbox on the Admin console), and an
+  optional JPG/PNG background image.
 
 The only network listener is a short-lived `https://localhost:8000/callback` HTTPS
 endpoint that exists while the Adobe login redirect completes; it shuts down as soon
@@ -45,7 +47,7 @@ data/qr_codes/20261209/140506_0007_interview.png
 ```
 
 - One folder per calendar day (`YYYYMMDD`).
-- QR IDs restart at `#1` on the first file of each new day.
+- QR IDs increase globally from the largest existing ID in `data/qr_codes`; they do not reset on a new day. Deleting the highest QR makes that number available again.
 - The counter lives in the day folder (`.next_id`) and survives restarts.
 - A number is reserved only when an upload actually starts, and released if the
   upload or share link fails, so IDs never skip.
@@ -57,7 +59,7 @@ app.py                     entry point
 qr_uploader/config.py      config.json load/migrate/save
 qr_uploader/frameio.py     Adobe IMS + Frame.io V4 client
 qr_uploader/oauth.py       one-shot loopback OAuth callback
-qr_uploader/qr.py          daily folders, ID allocation, PNG generation
+qr_uploader/qr.py          QR scanning, global ID allocation, PNG generation
 qr_uploader/pipeline.py    watchdog -> upload -> share -> QR worker
 qr_uploader/gui/           Tkinter admin, settings, display windows
 tests/                     core tests (no network, no GUI)

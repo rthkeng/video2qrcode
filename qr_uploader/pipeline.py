@@ -20,9 +20,9 @@ from watchdog.events import PatternMatchingEventHandler
 from watchdog.observers import Observer
 
 from .config import AppConfig
-from .frameio import FrameIOClient, FrameIOError
+from .frameio import FrameIOClient
 from .oauth import ensure_self_signed_cert
-from .qr import DailySequence, generate_qr_png, qr_filename
+from .qr import QRSequence, generate_qr_png, qr_filename
 from .thumbnails import extract_thumbnail, thumbnail_path_for
 
 Emit = Callable[[str, object], None]
@@ -102,7 +102,7 @@ class Pipeline:
         self.cfg = cfg
         self.client = client
         self.emit = emit
-        self.sequence = DailySequence(cfg.qr_root)
+        self.sequence = QRSequence(cfg.qr_root)
         self._items: list[QueueItem] = []
         self._lock = threading.Lock()
         self._pending: set[str] = set()
@@ -307,7 +307,7 @@ class Pipeline:
                 init = await self.client.initiate_upload(
                     processing_file, item.upload_name, cfg.folder_id)
                 break
-            except (FrameIOError, OSError) as exc:
+            except Exception as exc:
                 last_error = str(exc)
                 self._log(f'Initiate attempt {attempt}/{cfg.max_retries} failed: {exc}', 'UPLOAD')
                 if attempt < cfg.max_retries:
@@ -331,7 +331,7 @@ class Pipeline:
                 )
                 upload_ok = True
                 break
-            except (FrameIOError, OSError) as exc:
+            except Exception as exc:
                 last_error = str(exc)
                 self._log(f'Upload attempt {attempt}/{cfg.max_retries} failed: {exc}', 'UPLOAD')
                 if attempt < cfg.max_retries:
@@ -371,7 +371,7 @@ class Pipeline:
         try:
             return await self.client.create_share(
                 asset_id, folder_id, self.cfg.share_expiration_days)
-        except FrameIOError as exc:
+        except Exception as exc:
             self._log(f'Share link failed: {exc}', 'FAILED')
             return None
 
@@ -424,6 +424,14 @@ class Pipeline:
         if item.qr_id is not None:
             self.sequence.release(item.qr_id, item.qr_day)
             item.qr_id = None
+        processing = self.cfg.processing_folder / item.original_name
+        if processing.exists():
+            try:
+                target = self.cfg.failed_folder / build_upload_name(item.original_name)
+                shutil.move(str(processing), str(target))
+                message = f'{message} (moved to failed_folder)'
+            except OSError as exc:
+                message = f'{message} (could not move from processing: {exc})'
         item.status = 'failed'
         item.message = message
         self._emit_item(item)

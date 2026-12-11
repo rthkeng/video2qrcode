@@ -4,6 +4,28 @@ All local modifications relative to the upstream fork
 [`rthkeng/video2qrcode`](https://github.com/rthkeng/video2qrcode) (cloned at the time of
 this review; the local tree had no Git history to quote).
 
+## Unreleased — history and display sizing
+
+### Added
+
+- **QR history** tab listing every PNG under `data/qr_codes`, loaded at startup
+  and refreshed after each upload; select a row to preview its video thumbnail,
+  show that QR, or return to the latest with **Back to latest** (which also selects the newest row).
+- Admin console has a **Log in with Frame.io** button next to **Start service**;
+  it is disabled and labelled “Logged in” once authenticated.
+- Configuration has a **Customer background (JPG/PNG)** picker. The image covers
+  the whole customer display behind the QR, thumbnail, ID, and message.
+
+### Changed
+
+- QR numbering is now global: the next id is `max(existing QR files) + 1`
+  across all day folders. It no longer resets daily, and deleting the highest
+  QR makes that number available again.
+- Customer-display message is 60 pt (3× the previous 20 pt), with automatic
+  font shrink for long text.
+- QR rendering is smaller: with thumbnails enabled, the QR is square and exactly
+  as tall as the 16:9 thumbnail, centred in the left column with a screen margin.
+
 ## Unreleased — desktop GUI rewrite
 
 Replaces the FastAPI/uvicorn/Jinja web application with a single Tkinter desktop
@@ -37,7 +59,9 @@ loopback HTTPS listener remains for the Adobe OAuth redirect.
   DPI-scaled geometry/row heights/column widths, and a 1600×940 logical window
   that fits a 1920×1080 display.
 - Daily QR folders are flat `data/qr_codes/YYYYMMDD/` (previously `YYYY/MM/DD/`).
-- The customer display can show the video poster frame next to the QR code,
+- Thumbnails are taken from the middle of the video (duration probed with
+  ffprobe, falling back to ffmpeg) instead of the first seconds.
+- The customer display can show the video mid-frame next to the QR code,
   controlled by **Show video thumbnail** on the Admin console. Thumbnails use
   `ffmpeg` from PATH or next to the EXE.
 - Uploads reserve a QR id only at the commit point (file stable and moved to
@@ -55,6 +79,16 @@ loopback HTTPS listener remains for the Adobe OAuth redirect.
   pyopenssl dependencies, and all HTTP-endpoint tests.
 - Frame.io watch-folder mirroring from the previous local fork; the destination
   folder is now chosen explicitly in the tree.
+
+### Fixed
+
+- Single-URL S3 uploads no longer fail with “Attempted to send an sync request
+  with an AsyncClient instance”; file content is streamed through an async
+  generator instead of a sync file handle.
+- Single-URL uploads pin `Content-Length`, preventing httpx from sending
+  `Transfer-Encoding: chunked` (which S3 rejects with HTTP 501).
+- Unexpected pipeline errors now move the file from `processing_folder` to
+  `failed_folder` (and release the QR id) instead of leaving it stuck.
 
 ### Security hardening
 

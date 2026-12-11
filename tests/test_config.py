@@ -126,3 +126,10 @@ def test_legacy_display_message_is_removed(tmp_path, monkeypatch, clean_env):
     assert cfg.display_message == ''
     cfg.save()
     assert AppConfig.load().display_message == ''
+
+
+def test_background_image_roundtrip(tmp_path, monkeypatch, clean_env):
+    cfg = _load(tmp_path, monkeypatch, None)
+    cfg.data['display']['background_image'] = str(tmp_path / 'bg.png')
+    cfg.save()
+    assert AppConfig.load().background_image == str(tmp_path / 'bg.png')

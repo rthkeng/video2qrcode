@@ -40,6 +40,9 @@ class ServiceTab(ttk.Frame):
         buttons.grid(row=0, column=2, rowspan=3, sticky='e', padx=(20, 0))
         self.start_button = ttk.Button(buttons, text='Start service', command=app.start_service)
         self.start_button.pack(side='left', padx=4)
+        self.login_button = ttk.Button(buttons, text='Log in with Frame.io',
+                                       command=app.login_from_admin)
+        self.login_button.pack(side='left', padx=4)
         self.stop_button = ttk.Button(buttons, text='Stop', command=app.stop_service,
                                       state='disabled')
         self.stop_button.pack(side='left', padx=4)
@@ -100,6 +103,14 @@ class ServiceTab(ttk.Frame):
 
     def set_thumbnail(self, enabled: bool) -> None:
         self.thumb_var.set(bool(enabled))
+
+    def set_authenticated(self, authenticated: bool, pending: bool = False) -> None:
+        if authenticated:
+            self.login_button.configure(state='disabled', text='Logged in')
+        elif pending:
+            self.login_button.configure(state='disabled', text='Logging in…')
+        else:
+            self.login_button.configure(state='normal', text='Log in with Frame.io')
 
     def set_starting(self, starting: bool) -> None:
         self.start_button.configure(state='disabled' if starting else 'normal')

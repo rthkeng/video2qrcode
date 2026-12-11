@@ -87,6 +87,7 @@ class SettingsTab(ttk.Frame):
         self.expiry_var = tk.StringVar()
         self.monitor_var = tk.StringVar()
         self.message_var = tk.StringVar()
+        self.background_var = tk.StringVar()
         ttk.Label(frame, text='Share link expiry (days, 0 = no expiry)').grid(
             row=1, column=0, sticky='w', pady=3)
         ttk.Spinbox(frame, from_=0, to=365, textvariable=self.expiry_var, width=8).grid(
@@ -98,6 +99,15 @@ class SettingsTab(ttk.Frame):
         ttk.Label(frame, text='Display message').grid(row=3, column=0, sticky='w', pady=3)
         ttk.Entry(frame, textvariable=self.message_var, width=60).grid(
             row=3, column=1, sticky='we', padx=8)
+        ttk.Label(frame, text='Customer background (JPG/PNG)').grid(
+            row=4, column=0, sticky='w', pady=3)
+        ttk.Entry(frame, textvariable=self.background_var, width=60).grid(
+            row=4, column=1, sticky='we', padx=8)
+        bg_buttons = ttk.Frame(frame)
+        bg_buttons.grid(row=4, column=2, padx=8, sticky='w')
+        ttk.Button(bg_buttons, text='Browse…', command=self._browse_background).pack(side='left')
+        ttk.Button(bg_buttons, text='Clear', command=lambda: self.background_var.set('')).pack(
+            side='left', padx=4)
         ttk.Button(frame, text='Save settings', command=self._save_settings).grid(
             row=1, column=2, rowspan=3, padx=8)
         frame.columnconfigure(1, weight=1)
@@ -111,9 +121,18 @@ class SettingsTab(ttk.Frame):
         self.expiry_var.set(str(cfg.share_expiration_days))
         self.monitor_var.set(str(cfg.display_monitor))
         self.message_var.set(cfg.display_message)
+        self.background_var.set(cfg.background_image)
         self.folder_id_var.set(cfg.folder_id)
         self.mode_var.set(cfg.destination_mode)
         self._update_destination_label()
+
+    def _browse_background(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title='Customer display background',
+            filetypes=[('Images', '*.jpg *.jpeg *.png'), ('All files', '*.*')],
+        )
+        if chosen:
+            self.background_var.set(chosen)
 
     def _browse_watch(self) -> None:
         chosen = filedialog.askdirectory(initialdir=self.watch_var.get() or None)
@@ -136,6 +155,14 @@ class SettingsTab(ttk.Frame):
         cfg.data['upload']['share_expiration_days'] = expiry
         cfg.data['display']['monitor'] = monitor
         cfg.data['display']['message'] = self.message_var.get().strip()
+        background = self.background_var.get().strip()
+        if background:
+            path = cfg.resolve(background)
+            if path.suffix.lower() not in ('.jpg', '.jpeg', '.png') or not path.exists():
+                messagebox.showwarning(
+                    'Settings', 'Background must be an existing JPG or PNG file.')
+                return
+        cfg.data['display']['background_image'] = background
         cfg.destination_mode = self.mode_var.get()
         cfg.ensure_runtime_dirs()
         cfg.save()

@@ -10,6 +10,7 @@ from ..oauth import OAuthFlow
 from ..pipeline import Pipeline
 from .asyncbridge import AsyncBridge
 from .display_window import DisplayWindow
+from .history_tab import HistoryTab
 from .service_tab import ServiceTab
 from .settings_tab import SettingsTab
 from .theme import apply_dark_theme, ui_scale
@@ -39,16 +40,20 @@ class UploaderApp(tk.Tk):
         self.user_name = ''
         self.account_name = ''
         self._starting_auto = False
+        self._login_in_progress = False
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill='both', expand=True)
         self.service_tab = ServiceTab(self.notebook, self)
+        self.history_tab = HistoryTab(self.notebook, self)
         self.settings_tab = SettingsTab(self.notebook, self)
         self.notebook.add(self.service_tab, text='Admin console')
+        self.notebook.add(self.history_tab, text='QR history')
         self.notebook.add(self.settings_tab, text='Configuration')
 
         self.protocol('WM_DELETE_WINDOW', self.close)
         self.refresh_context()
+        self.after(150, self.history_tab.refresh)
         self.after(100, self._startup_hint)
 
     # -- startup -----------------------------------------------------------
@@ -64,10 +69,24 @@ class UploaderApp(tk.Tk):
         return f'Frame.io — {label}'
 
     # -- login -------------------------------------------------------------
+    def login_from_admin(self) -> None:
+        if self.client.authenticated:
+            return
+        if not (self.cfg.client_id and self.cfg.client_secret):
+            self.notebook.select(self.settings_tab)
+            messagebox.showinfo(
+                'Login', 'Enter the Adobe client ID and secret in Configuration first.')
+            return
+        self.begin_login(self.cfg.client_id, self.cfg.client_secret)
+
     def begin_login(self, client_id: str, client_secret: str) -> None:
+        if self._login_in_progress:
+            return
         if not client_id or not client_secret:
             messagebox.showwarning('Login', 'Enter the Adobe client ID and client secret.')
             return
+        self._login_in_progress = True
+        self.service_tab.set_authenticated(False, pending=True)
         self.cfg.set_credentials(client_id, client_secret)
         self.cfg.save()
         self.client.update_credentials(client_id, client_secret)
@@ -95,6 +114,7 @@ class UploaderApp(tk.Tk):
         self.bridge.submit(fetch, on_ok=self._login_ok, on_err=self._login_failed)
 
     def _login_ok(self, payload) -> None:
+        self._login_in_progress = False
         user, account = payload
         self.user_name = user.get('name') or user.get('email') or 'Frame.io user'
         self.account_name = account.get('name') or ''
@@ -120,6 +140,8 @@ class UploaderApp(tk.Tk):
         self.start_service()
 
     def _login_failed(self, message: str) -> None:
+        self._login_in_progress = False
+        self.refresh_context()
         self.settings_tab.set_login_status(f'Login failed: {message}')
         messagebox.showerror('Login failed', message)
 
@@ -212,6 +234,7 @@ class UploaderApp(tk.Tk):
             self.service_tab.set_stats(payload)
         elif kind == 'qr':
             self.latest_qr = payload
+            self.history_tab.refresh()
             if self.override_path is None:
                 self._show_qr_payload(payload)
         elif kind == 'state':
@@ -219,7 +242,13 @@ class UploaderApp(tk.Tk):
             self.refresh_context()
 
     def refresh_context(self) -> None:
-        auth = f'Logged in as {self.user_name}' if self.user_name else 'Not logged in'
+        authenticated = self.client.authenticated
+        if authenticated and self.user_name:
+            auth = f'Logged in as {self.user_name}'
+        else:
+            auth = 'Logged in' if authenticated else 'Not logged in'
+        self.service_tab.set_authenticated(
+            authenticated, pending=self._login_in_progress)
         if self.cfg.auto_destination:
             name = self.cfg.auto_folder_name
             if (self.cfg.folder_id and
@@ -240,6 +269,7 @@ class UploaderApp(tk.Tk):
             self.display_window = DisplayWindow(self, self.cfg)
         self.display_window.set_message(self.cfg.display_message)
         self.display_window.set_show_thumbnail(self.cfg.show_thumbnail)
+        self.display_window.set_background(self.cfg.background_image)
         if self.latest_qr and self.override_path is None:
             self._show_qr_payload(self.latest_qr)
         self.display_window.show()
@@ -261,6 +291,17 @@ class UploaderApp(tk.Tk):
             self.display_window.show_qr(
                 item['qr_path'], item.get('qr_id'), item.get('file', ''),
                 item.get('thumb_path', ''))
+
+    def show_history_record(self, record) -> None:
+        self.override_path = str(record.path)
+        if self.display_window is None:
+            self.open_display()
+        assert self.display_window is not None
+        thumb = record.path.with_suffix('.jpg')
+        self.display_window.show_qr(
+            str(record.path), record.qr_id, record.video,
+            str(thumb) if thumb.exists() else '',
+        )
 
     def show_latest(self) -> None:
         self.override_path = None
@@ -287,6 +328,7 @@ class UploaderApp(tk.Tk):
         if self.display_window is not None:
             self.display_window.set_message(self.cfg.display_message)
             self.display_window.set_show_thumbnail(self.cfg.show_thumbnail)
+            self.display_window.set_background(self.cfg.background_image)
             self.display_window._place_on_monitor()
         self.refresh_context()
         if self.pipeline is not None:
